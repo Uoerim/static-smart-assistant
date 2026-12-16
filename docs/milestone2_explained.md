@@ -216,9 +216,35 @@ The HMM has a different long-sequence weakness: it doesn't suffer vanishing grad
 - **HMM**: `accuracy`, `wake_recall` (out of all real "marvin"s, how many it caught), `false_accept_rate` (out of everything else, how often it falsely fired). For a wake word, **false accepts are the expensive error**: an assistant that wakes up randomly is worse than one you sometimes have to repeat yourself to. You could raise the threshold to trade recall for fewer false accepts.
 - **RNN**: test accuracy and a **confusion matrix**. Rows are the true label, columns the prediction; the diagonal is correct. Look at *which* mistakes it makes: speech ↔ wake confusions are "similar words"; silence ↔ speech confusions are usually quiet or noisy clips.
 
-Results from training on the x64 test environment:
+### Our first run
 
-_Not filled in yet: run `train_milestone2.py` and add your numbers here._
+Trained on the Intel PC (Python 3.13, CPU only, default settings). Feature extraction took under a minute, the HMMs 41 s, and the RNN about 3–5 s per epoch.
+
+**HMM** (threshold −0.717, picked on validation):
+
+| Test metric | Value |
+|---|---|
+| accuracy | 0.843 |
+| wake recall | 0.759 (caught 3 of 4 "marvin"s) |
+| false accept rate | 0.138 |
+
+**Vanilla RNN**: test accuracy **0.797**.
+
+| actual ↓ / predicted → | silence | speech | wake |
+|---|---|---|---|
+| silence | **382** | 18 | 0 |
+| speech | 1 | **346** | 114 |
+| wake | 1 | 80 | **114** |
+
+**What these numbers teach:**
+
+1. **Silence vs speech is easy; the RNN almost never confuses them** (2 mistakes out of 856). Energy and spectral shape differ hugely, and a few frames are enough to tell. So as a *voice activity detector*, the vanilla RNN works.
+2. **Wake vs other speech is hard for it.** It catches only 58% of "marvin"s and calls 25% of other words "wake". Telling "marvin" from "martin" or "on" needs the order of several sounds held in memory across ~50 frames, which is exactly where a vanilla RNN's vanishing gradients hurt (§6).
+3. **Validation accuracy jumped around** between epochs (0.44 → 0.81 → 0.70) instead of rising smoothly, and gradient norms climbed above the clip value of 1.0 from epoch 9 on. That's the unstable training typical of vanilla RNNs; clipping kept it from diverging, but it can't make the loss landscape smooth.
+4. **The HMM is the better wake detector here**, with a better balance of recall and false accepts, even though it's a 30-year-old technique with fewer parameters. Its left-to-right structure *encodes* "these sounds, in this order", so it doesn't have to learn that from gradients.
+5. **On unfamiliar audio, the models disagree in an instructive way.** On the Milestone 1 radio clip ("Na-na-naaa! Hold your tongue, my dear!"), the RNN leaned toward "wake" in 6 of 8 windows (probabilities only 0.50–0.62, so it was unsure), while the HMM firmly rejected every window (scores −5 to −11, far below the −0.7 threshold). The RNN only learned "speech-like and not one of the words I've seen", while the HMM compares against an explicit model of what "marvin" sounds like. Discriminative models can be overconfident outside their training distribution.
+
+Milestone 3's gated models (GRU, LSTM) should mainly improve point 2.
 
 ---
 
